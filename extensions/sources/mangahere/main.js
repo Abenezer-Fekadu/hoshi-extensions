@@ -12,32 +12,41 @@ const fileHeaders = { Referer: `${base}/` };
 // Unpack a packed script
 // ---------------------------------------------------------------------------
 
-/** The result of unpacking a packed <script>, or null when it is not packed. */
+/**
+ * The code inside a packed <script>, or null when it is not packed.
+ *
+ * A packed script looks like
+ *   eval(function(p,a,c,k,e,d){...}('0 1=2',10,3,'var|x|5'.split('|'),0,{}))
+ * Every word of the code was replaced by its index in the list, written in
+ * base a. Putting the words back gives the original: var x=5
+ */
 function unpack(script) {
-  var call = /eval\(function\(p,a,c,k,e,d\)\{(.*?)\}\((.*?)\)\)/.exec(script);
-  if (!call) return null;
-  var args = call[2];
-  var tail = /,(\d+),(\d+),'(.*)'\.split\('\|'\),0,\{}$/.exec(args);
-  if (!tail) return null;
-  var radix = parseInt(tail[1], 10);
-  var words = tail[3].split('|');
-  var code = args.slice(0, -(tail[0].length));
-  if (code.charAt(0) === "'" && code.charAt(code.length - 1) === "'")
-    code = code.slice(1, -1);
+  var packed = new RegExp(
+    'eval\\(function\\(p,a,c,k,e,[dr]\\)[\\s\\S]*?' +
+    "\\}\\('([\\s\\S]*?)',\\s*(\\d+),\\s*\\d+,\\s*'([^']*)'\\.split\\('\\|'\\)",
+  ).exec(script);
+  if (!packed) return null;
+  // The code is a string literal, so \' means ' and \\ means \
+  var code = packed[1].replace(/\\(['\\])/g, '$1');
+  var radix = parseInt(packed[2], 10);
+  var words = packed[3].split('|');
 
-  /** The identifier that the packer gives to word index i. */
-  function ident(i, a) {
-    var c = i % a;
-    if (i < a) return (c > 35 ? String.fromCharCode(c + 29) : c.toString(36));
-    return ident(Math.floor(i / a), a) +
+  /** How the packer writes the number i. */
+  function ident(i) {
+    var c = i % radix;
+    return (i < radix ? '' : ident(Math.floor(i / radix))) +
       (c > 35 ? String.fromCharCode(c + 29) : c.toString(36));
   }
 
-  var dict = {};
-  for (var i = 1; i < words.length; i++) {
-    if (words[i]) dict[ident(i, radix)] = words[i];
+  // A Map, because {} already has words such as "constructor".
+  var dict = new Map();
+  for (var i = 0; i < words.length; i++) {
+    // An empty word means that the code has the word itself.
+    if (words[i]) dict.set(ident(i), words[i]);
   }
-  return code.replace(/\b\w+\b/g, function (w) { return dict[w] || w; });
+  return code.replace(/\b\w+\b/g, function (w) {
+    return dict.has(w) ? dict.get(w) : w;
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -133,7 +142,7 @@ function extractImages(doc) {
       var re = /'([^']*)'/g;
       var match;
       while ((match = re.exec(raw)) !== null) {
-        var url = match[1].replace(/\\'/g, "'");
+        var url = match[1];
         // Protocol-relative URLs get the scheme they need.
         if (url.indexOf('//') === 0) url = 'https:' + url;
         images.push(url);
@@ -144,49 +153,70 @@ function extractImages(doc) {
   return null;
 }
 
-/** Falls back to the AJAX endpoint (chapters with isbarchpater=false). */
-async function fetchAjaxImages(doc, chapterId, imageCount) {
-  // Extract comicid and chapterid from the page.
-  var comicId = '';
-  var chapId = '';
-  for (var ki = 0; ki < keys.length; ki++) {
-    var key = keys[ki];
-    var pattern = new RegExp('var ' + key + '\\s*=\\s*(\\d+)');
-    var m = pattern.exec(findScript(doc, key) || '');
-    if (m) {
-      if (key === 'comicid') comicId = m[1];
-      else chapId = m[1];
-    }
+/** The number in "var name = 123" of any script on the page, or null. */
+function scriptNumber(doc, name) {
+  var pattern = new RegExp('var\\s+' + name + '\\s*=\\s*(\\d+)');
+  var scripts = doc.select('script');
+  for (var i = 0; i < scripts.length; i++) {
+    var match = pattern.exec(scripts[i].rawText);
+    if (match) return match[1];
   }
-  if (!comicId || !chapId) return null;
+  return null;
+}
 
-  // Fetch the first AJAX response to learn the base path and prefix.
-  var keys = ['comicid', 'chapterid'];
-  var response = await http.get(base + '/chapterfun.ashx', {
-    query: { cid: chapId, page: '1', key: '' },
+/**
+ * Asks the site for the address of one page. The answer usually has that of
+ * the page after it too, so this gives a list. Empty when there is none.
+ */
+async function fetchImagesFrom(chapterUrl, chapterId, page) {
+  var response = await http.get(resolveUrl(chapterUrl, 'chapterfun.ashx'), {
+    query: { cid: chapterId, page: page, key: '' },
+    headers: { Referer: chapterUrl, 'X-Requested-With': 'XMLHttpRequest' },
   });
-  var html = response.text;
-  // Look for the packed script inside the AJAX response.
-  var unpacked = unpack(html) || '';
-  var pixMatch = /pix="([^"]+)"/.exec(unpacked);
-  var valMatch = /pvalue=\[([^\]]+)\]/.exec(unpacked);
-  if (!pixMatch || !valMatch) return null;
-  var pix = pixMatch[1];
-  // pvalue: ["/u001.jpg","/u002.jpg"] — first is always /u001.jpg
-  var first = (/"([^"]+)"/.exec(valMatch[1]) || [])[1];
-  if (!first) return null;
-  // Prefix: the characters before the digits; e.g. "/u"
-  var prefixMatch = /^\/[a-zA-Z]+/.exec(first);
-  if (!prefixMatch) return null;
-  var prefix = prefixMatch[0].slice(1); // "u"
+  var code = unpack(response.text) || '';
+  var folder = /pix\s*=\s*"([^"]+)"/.exec(code);
+  var names = /pvalue\s*=\s*\[([^\]]*)\]/.exec(code);
+  if (!folder || !names) return [];
+  return (names[1].match(/"[^"]+"/g) || []).map(function (name) {
+    return resolveUrl(chapterUrl, folder[1] + name.slice(1, -1));
+  });
+}
 
-  // Build all image URLs.
-  var images = [];
-  for (var i = 1; i <= imageCount; i++) {
-    var padded = (i < 10 ? '00' : i < 100 ? '0' : '') + i;
-    images.push('https:' + pix + '/' + prefix + padded + '.jpg');
+/** The address n pages after this one, if the files are simply numbered. */
+function numberedUrl(url, n) {
+  var match = /^(.*?)(\d+)(\.\w+)$/.exec(url.slice(url.lastIndexOf('/')));
+  if (!match) return null;
+  var number = String(parseInt(match[2], 10) + n);
+  while (number.length < match[2].length) number = '0' + number;
+  return url.slice(0, url.lastIndexOf('/')) + match[1] + number + match[3];
+}
+
+/** For chapters that load their images one by one. */
+async function fetchAjaxImages(doc, chapterUrl, imageCount) {
+  var chapterId = scriptNumber(doc, 'chapterid');
+  if (!chapterId) return null;
+
+  var images = await fetchImagesFrom(chapterUrl, chapterId, 1);
+  if (!images.length) return null;
+  if (images.length >= imageCount) return images.slice(0, imageCount);
+
+  // Files are mostly numbered: u001.jpg, u002.jpg... When the last page is
+  // where that says it is, there is no need to ask for all those between.
+  var last = await fetchImagesFrom(chapterUrl, chapterId, imageCount);
+  if (last.length && last[0] === numberedUrl(images[0], imageCount - 1)) {
+    var first = images[0];
+    images = [];
+    for (var i = 0; i < imageCount; i++) images.push(numberedUrl(first, i));
+    return images;
   }
-  return images;
+
+  while (images.length < imageCount) {
+    var more = await fetchImagesFrom(chapterUrl, chapterId, images.length + 1);
+    // Better to say that it failed than to show a chapter with pages missing.
+    if (!more.length) return null;
+    images = images.concat(more);
+  }
+  return images.slice(0, imageCount);
 }
 
 // ---------------------------------------------------------------------------
@@ -235,7 +265,7 @@ registerSource({
     var doc = (await http.get(base + '/manga/' + id + '/')).document();
 
     var title = (doc.selectOne('.detail-info-right-title-font') || {}).text;
-    var cover = (doc.selectOne('.detail-info-cover-img') || {});
+    var cover = doc.selectOne('.detail-info-cover-img');
     var statusText = (doc.selectOne('.detail-info-right-title-tip') || {}).text || '';
     var status = statusText.toLowerCase().indexOf('ongoing') >= 0 ? 'ongoing'
       : statusText.toLowerCase().indexOf('completed') >= 0 ? 'completed'
@@ -297,7 +327,7 @@ registerSource({
       id: id,
       type: 'manga',
       title: title || id,
-      cover: cover.absUrl('src') || cover.attr('src') || undefined,
+      cover: cover ? cover.absUrl('src') || undefined : undefined,
       description: desc || undefined,
       author: author || undefined,
       genres: genres.length ? genres : undefined,
@@ -312,11 +342,7 @@ registerSource({
     var response = await http.get(id);
     var doc = response.document();
 
-    // Find the script with imagecount.
-    var icScript = findScript(doc, 'imagecount');
-    var imageCount = icScript
-      ? parseInt((/var imagecount\s*=\s*(\d+)/.exec(icScript) || [])[1], 10)
-      : 0;
+    var imageCount = parseInt(scriptNumber(doc, 'imagecount') || '0', 10);
     if (!imageCount) {
       throw new Error('Could not find the images of this chapter.');
     }
@@ -325,7 +351,7 @@ registerSource({
     var urls = extractImages(doc);
     // Fall back to AJAX.
     if (!urls || !urls.length) {
-      urls = await fetchAjaxImages(doc, id, imageCount);
+      urls = await fetchAjaxImages(doc, response.url, imageCount);
     }
 
     if (!urls || !urls.length) {

@@ -5,7 +5,10 @@
       "manifest": {
         "id": "mangahere",
         "name": "MangaHere",
-        "version": 1,
+        "version": 2,
+        "changes": {
+          "2": "Chapters that load their images one by one open again"
+        },
         "apiVersion": 1,
         "language": "en",
         "types": ["manga"],
@@ -24,7 +27,7 @@
         "minRequestIntervalMs": 500
       },
       "script": "built/mangahere.js",
-      "sha256": "2ed7262a88b1c30898139ea669281db532dc38f219f4ff8d316b10a7a7fc07cb"
+      "sha256": "65eaea6829444e4a941e29e3c2047debeb22f9bd9e216b7a4bf32b797052f0fd"
     },
     {
       "manifest": {

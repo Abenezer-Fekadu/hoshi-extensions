@@ -2,7 +2,10 @@
   "$schema": "../../schema/manifest.schema.json",
   "id": "mangahere",
   "name": "MangaHere",
-  "version": 1,
+  "version": 2,
+  "changes": {
+    "2": "Chapters that load their images one by one open again"
+  },
   "apiVersion": 1,
   "language": "en",
   "types": ["manga"],
