@@ -1,0 +1,53 @@
+{
+  "name": "Abenezer's Hoshi extensions",
+  "extensions": [
+    {
+      "manifest": {
+        "id": "mangahere",
+        "name": "MangaHere",
+        "version": 1,
+        "apiVersion": 1,
+        "language": "en",
+        "types": ["manga"],
+        "description": "Manga from MangaHere, scraped for learning how such extensions work.",
+        "author": "Abenezer Fekadu",
+        "icon": "漫",
+        "hosts": [
+          "mangahere.cc",
+          "*.mangahere.cc",
+          "www.mangahere.co",
+          "*.mangahere.co",
+          "zjcdn.mangahere.org",
+          "fmcdn.mangahere.com",
+          "static.mangahere.cc"
+        ],
+        "minRequestIntervalMs": 500
+      },
+      "script": "built/mangahere.js",
+      "sha256": "2ed7262a88b1c30898139ea669281db532dc38f219f4ff8d316b10a7a7fc07cb"
+    },
+    {
+      "manifest": {
+        "id": "reanime",
+        "name": "ReAnime",
+        "version": 1,
+        "apiVersion": 1,
+        "language": "all",
+        "languages": ["en"],
+        "types": ["anime"],
+        "description": "Anime catalogue from ReAnime. Browse, search and find episodes. Streaming is blocked by the site's encryption.",
+        "author": "Abenezer Fekadu",
+        "icon": "Re",
+        "hosts": [
+          "reanime.cz",
+          "*.reanime.cz",
+          "s4.anilist.co",
+          "image.tmdb.org"
+        ],
+        "minRequestIntervalMs": 500
+      },
+      "script": "built/reanime.js",
+      "sha256": "a6601e07ade37f5e3135391b6ead0ee2bed4ed5fb71af13f723671a39f75dbc1"
+    }
+  ]
+}
