@@ -11,7 +11,9 @@
         },
         "apiVersion": 1,
         "language": "en",
-        "types": ["manga"],
+        "types": [
+          "manga"
+        ],
         "description": "Manga from MangaHere, scraped for learning how such extensions work.",
         "author": "Abenezer Fekadu",
         "icon": "漫",
@@ -36,10 +38,16 @@
         "version": 1,
         "apiVersion": 1,
         "language": "all",
-        "languages": ["en"],
-        "types": ["anime"],
+        "languages": [
+          "en"
+        ],
+        "types": [
+          "anime"
+        ],
         "description": "Anime catalogue from ReAnime. Browse, search and find episodes. Streaming is blocked by the site's encryption.",
         "author": "Abenezer Fekadu",
+        "status": "broken",
+        "statusNote": "You can look up titles and episodes, but no video plays.",
         "icon": "Re",
         "hosts": [
           "reanime.cz",

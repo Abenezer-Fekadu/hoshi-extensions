@@ -9,6 +9,8 @@
   "types": ["anime"],
   "description": "Anime catalogue from ReAnime. Browse, search and find episodes. Streaming is blocked by the site's encryption.",
   "author": "Abenezer Fekadu",
+  "status": "broken",
+  "statusNote": "You can look up titles and episodes, but no video plays.",
   "icon": "Re",
   "hosts": [
     "reanime.cz",
